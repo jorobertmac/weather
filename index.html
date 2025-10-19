@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wind Forecast App</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+        }
+        input, button {
+            margin: 10px 0;
+            padding: 5px;
+        }
+        #result {
+            margin-top: 20px;
+        }
+        .period {
+            margin-bottom: 10px;
+            padding: 10px;
+            border: 1px solid #ccc;
+        }
+        .highlight {
+            background-color: #ffcccc;
+        }
+    </style>
+</head>
+<body>
+    <h1>Wind Forecast by ZIP Code</h1>
+    <input type="text" id="zip" placeholder="Enter ZIP code (e.g., 90210)">
+    <input type="number" id="threshold" placeholder="Enter wind speed threshold (mph)">
+    <button onclick="fetchWeather()">Get Wind Data</button>
+    <div id="result"></div>
+
+    <script>
+        async function fetchWeather() {
+            const zip = document.getElementById('zip').value.trim();
+            const threshold = parseFloat(document.getElementById('threshold').value) || 0;
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = '';
+
+            if (!zip || zip.length !== 5 || isNaN(zip)) {
+                resultDiv.innerHTML = '<p>Please enter a valid 5-digit ZIP code.</p>';
+                return;
+            }
+
+            try {
+                // Get lat/lon from ZIP
+                const zipUrl = `https://api.zippopotam.us/us/${zip}`;
+                const zipRes = await fetch(zipUrl);
+                if (!zipRes.ok) throw new Error('Invalid ZIP code');
+                const zipData = await zipRes.json();
+                const lat = zipData.places[0].latitude;
+                const lon = zipData.places[0].longitude;
+
+                // Calculate dates for next 7 days
+                const today = new Date();
+                const tomorrow = new Date(today);
+                tomorrow.setDate(tomorrow.getDate() + 1);
+                const end = new Date(tomorrow);
+                end.setDate(end.getDate() + 6);
+                
+                function formatDate(date) {
+                    return date.toISOString().split('T')[0];
+                }
+
+                // Get weather data
+                const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m&daily=wind_speed_10m_max,wind_gusts_10m_max&start_date=${formatDate(tomorrow)}&end_date=${formatDate(end)}&wind_speed_unit=mph&timezone=auto`;
+                const weatherRes = await fetch(weatherUrl);
+                if (!weatherRes.ok) throw new Error('Error fetching weather data');
+                const weatherData = await weatherRes.json();
+
+                // Display current
+                const current = weatherData.current;
+                const currentGust = current.wind_gusts_10m || 0;
+                const currentClass = currentGust > threshold ? 'highlight' : '';
+                const currentDir = getDirection(current.wind_direction_10m);
+                resultDiv.innerHTML += `
+                    <div class="period ${currentClass}">
+                        <h3>Current Wind</h3>
+                        <p>Speed: ${current.wind_speed_10m} mph from ${currentDir} (${current.wind_direction_10m}°)</p>
+                        <p>Gusts: ${currentGust} mph</p>
+                    </div>
+                `;
+
+                // Display forecast
+                const daily = weatherData.daily;
+                daily.time.forEach((date, index) => {
+                    const maxSpeed = daily.wind_speed_10m_max[index];
+                    const maxGust = daily.wind_gusts_10m_max[index] || 0;
+                    const dayClass = maxGust > threshold ? 'highlight' : '';
+                    resultDiv.innerHTML += `
+                        <div class="period ${dayClass}">
+                            <h3>${new Date(date).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</h3>
+                            <p>Max Speed: ${maxSpeed} mph</p>
+                            <p>Max Gusts: ${maxGust} mph</p>
+                        </div>
+                    `;
+                });
+
+            } catch (error) {
+                resultDiv.innerHTML = `<p>Error: ${error.message}</p>`;
+            }
+        }
+
+        function getDirection(degrees) {
+            const directions = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+            return directions[Math.round(degrees / 22.5) % 16];
+        }
+    </script>
+</body>
+</html>
